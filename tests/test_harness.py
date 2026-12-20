@@ -64,3 +64,19 @@ def test_a_flaky_tool_is_retried_before_it_becomes_an_error():
 
 def test_ipv6_loopback_is_private():
     assert is_private_url("http://[::1]:8080/")
+
+
+def test_exact_email_company_domain_allows_only_exact_match(monkeypatch):
+    from types import SimpleNamespace
+
+    from langchain.messages import ToolMessage
+
+    from harness_demo.middleware import guard_tools
+
+    monkeypatch.setenv("COMPANY_DOMAIN", "shital.chavda312@gmail.com")
+    ok_req = SimpleNamespace(tool_call={"id": "1", "name": "send_email", "args": {"to": "shital.chavda312@gmail.com"}})
+    bad_req = SimpleNamespace(tool_call={"id": "2", "name": "send_email", "args": {"to": "other@gmail.com"}})
+    plus_req = SimpleNamespace(tool_call={"id": "3", "name": "send_email", "args": {"to": "x+shital.chavda312@gmail.com"}})
+    assert guard_tools.wrap_tool_call(ok_req, lambda _r: "SENT") == "SENT"
+    assert isinstance(guard_tools.wrap_tool_call(bad_req, lambda _r: "SENT"), ToolMessage)
+    assert isinstance(guard_tools.wrap_tool_call(plus_req, lambda _r: "SENT"), ToolMessage)

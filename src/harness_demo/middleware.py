@@ -84,13 +84,17 @@ def guard_tools(request, handler):
     Policy: no reading internal addresses (SSRF protection); company email
     stays in the company, even after a human approved it."""
     call = request.tool_call
-    domain = settings().company_domain
-    if call["name"] == "send_email" and not str(
-            call["args"].get("to", "")).lower().endswith(domain.lower()):
-        log.warning("blocked send_email to %s", call["args"].get("to"))
-        return ToolMessage(
-            content=f"Blocked by policy: emails only to *{domain}.",
-            tool_call_id=call["id"])
+    domain = settings().company_domain.strip().lower()
+    if call["name"] == "send_email":
+        to_addr = str(call["args"].get("to", "")).strip().lower()
+        exact = "@" in domain and not domain.startswith("@")
+        allowed = (to_addr == domain) if exact else to_addr.endswith(domain)
+        if not allowed:
+            log.warning("blocked send_email to %s", call["args"].get("to"))
+            target = domain if exact else f"*{domain}"
+            return ToolMessage(
+                content=f"Blocked by policy: emails only to {target}.",
+                tool_call_id=call["id"])
     if call["name"] == "fetch" and is_private_url(call["args"].get("url", "")):
         log.warning("blocked fetch of %s", call["args"].get("url"))
         return ToolMessage(content="Blocked by policy: internal addresses "
