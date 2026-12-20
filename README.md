@@ -21,7 +21,55 @@ A production-oriented multi-agent enterprise assistant (**CreateHQ Assistant**) 
 
 ---
 
-## 2. Tech Stack ("Using What")
+## 2. Technical Architecture
+
+```mermaid
+flowchart TB
+  U["User / Client"] -->|"HTTP :8501"| UI["Streamlit UI (app.py)"]
+  U -->|"SSE / REST :8000"| API["FastAPI Service (service/api.py)"]
+
+  UI --> SUP
+  API --> SUP
+
+  subgraph HARNESS["Supervisor Agent & Harness (agent.py, middleware.py, guardrails.py)"]
+    direction TB
+    IG["InputGuard (fail-closed)"] --> RT["ModelRouter / TodoList"]
+    RT --> MW["Harness Middleware: Limits (8/6), Retries, PII Redaction, Policy Hook, Summarization"]
+    MW --> SUP["Supervisor (create_agent)"]
+    SUP --> HITL["HumanInTheLoopMiddleware (send_email approval)"]
+    HITL --> OG["OutputGuard (leak check)"]
+  end
+
+  subgraph SPECS["Isolated Specialists (agents.py, run_limit=5)"]
+    DOCS["docs_agent"]
+    WEB["web_agent"]
+    PPL["people_agent"]
+  end
+
+  SUP -->|"as_tool()"| DOCS
+  SUP -->|"as_tool()"| WEB
+  SUP -->|"as_tool()"| PPL
+
+  DOCS --> LOCAL_DOCS["search_docs (RBAC: employee vs hr)"]
+  WEB --> MCP_WEB["MCP: tavily, fetch"]
+  PPL --> MCP_DIR["MCP: directory (stdio)"]
+  SUP --> LOCAL_TOOLS["calculator, send_email, MEMORY_TOOLS, MCP: time"]
+
+  subgraph STATE["Persistence & Observability"]
+    DB[("PostgreSQL 17 / SQLite\nCheckpointer + Memory Store")]
+    LLM{{"LLM Provider\nOpenRouter / Bedrock / OpenAI / Anthropic"}}
+    OBS["Trace Middleware + Langfuse"]
+  end
+
+  SUP -.-> DB
+  SUP -.-> LLM
+  SPECS -.-> LLM
+  HARNESS -.-> OBS
+```
+
+---
+
+## 3. Tech Stack ("Using What")
 
 | Layer | Technologies |
 |---|---|
@@ -35,7 +83,7 @@ A production-oriented multi-agent enterprise assistant (**CreateHQ Assistant**) 
 
 ---
 
-## 3. What It Solved — In Numbers
+## 4. What It Solved — In Numbers
 
 | Problem Solved | Technical Mechanism | Measured / Enforced Result |
 |---|---|---|
@@ -48,7 +96,7 @@ A production-oriented multi-agent enterprise assistant (**CreateHQ Assistant**) 
 
 ---
 
-## 4. Quick Start (Local)
+## 5. Quick Start (Local)
 
 1. **Install `uv`**: https://docs.astral.sh/uv/getting-started/installation/
 2. **Clone and install dependencies:**
@@ -76,7 +124,7 @@ A production-oriented multi-agent enterprise assistant (**CreateHQ Assistant**) 
 
 ---
 
-## 5. Docker & AWS Deployment
+## 6. Docker & AWS Deployment
 
 - **Local / Free-Tier EC2 Docker Stack (`db` + `api` + `web`):**
   ```bash
