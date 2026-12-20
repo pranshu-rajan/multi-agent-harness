@@ -54,6 +54,8 @@ def stream_run(agent, payload, *, context, config=None) -> Iterator[Event]:
                         if isinstance(update, dict) else []:
                     if line := step_line(m):
                         yield Event("step", line)
+                    elif isinstance(m, AIMessage) and m.name in ("input_guard", "output_guard") and m.content:
+                        yield Event("token", str(m.content))
 
 
 def final_answer(agent, payload, *, context, config=None) -> str:

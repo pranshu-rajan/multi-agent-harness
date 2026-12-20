@@ -4,6 +4,7 @@
     MODEL=anthropic:<model>             ANTHROPIC_API_KEY
     MODEL=openai:<model>                OPENAI_API_KEY
     MODEL=openrouter:<provider>/<model> OPENROUTER_API_KEY (one key, many models)
+    MODEL=google_genai:<model>          GOOGLE_API_KEY or GEMINI_API_KEY
     MODEL=bedrock_converse:<model id>   AWS credentials (IAM role), no key
                                         needs: uv sync --extra aws
 
@@ -13,6 +14,7 @@ switching models is a configuration change, not a code change.
 from __future__ import annotations
 
 import importlib.util
+import os
 
 from langchain.chat_models import init_chat_model
 
@@ -23,7 +25,8 @@ from .fake_model import FakeModel
 # requests with AWS credentials (the ECS task role, or your AWS profile).
 PROVIDERS: dict[str, str | None] = {
     "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY",
-    "openrouter": "OPENROUTER_API_KEY", "bedrock_converse": None}
+    "openrouter": "OPENROUTER_API_KEY", "google_genai": "GOOGLE_API_KEY",
+    "bedrock_converse": None}
 
 # providers whose integration lives in an optional extra, not the base install
 EXTRAS = {"bedrock_converse": ("langchain_aws", "aws")}
@@ -39,6 +42,8 @@ def get_model(name: str | None = None):
         raise ValueError(f"Unknown provider in MODEL={name!r}. "
                          f"Use one of: fake, {', '.join(PROVIDERS)}.")
     _require_extra(provider)
+    if provider == "google_genai" and not os.getenv("GOOGLE_API_KEY") and os.getenv("GEMINI_API_KEY"):
+        os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
     return init_chat_model(name, temperature=0, max_retries=2)
 
 
