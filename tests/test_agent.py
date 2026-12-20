@@ -31,3 +31,42 @@ def test_small_talk_uses_no_tool():
     out = build_agent().invoke({"messages": [("user", "Hi there!")]},
                                thread(), context=PRANSHU)
     assert not any(m.type == "tool" for m in out["messages"])
+
+
+def test_send_email_uses_smtp_when_configured(monkeypatch):
+    import smtplib
+    from types import SimpleNamespace
+
+    from harness_demo.tools import OUTBOX, send_email
+
+    sent = []
+
+    class _FakeSMTP:
+        def __init__(self, host, port, timeout=15):
+            self.host, self.port = host, port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self):
+            pass
+
+        def login(self, user, pwd):
+            sent.append(("login", user))
+
+        def send_message(self, msg):
+            sent.append(("send", msg["From"], msg["To"], msg["Subject"]))
+
+    monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_USER", "bot@createhq.example")
+    monkeypatch.setenv("SMTP_PASSWORD", "secret")
+    OUTBOX.clear()
+    rt = SimpleNamespace(context=PRANSHU)
+    out = send_email.func(to="hr@createhq.example", subject="Hi", body="Test", runtime=rt)
+    assert "Email sent" in out and len(OUTBOX) == 1
+    assert ("login", "bot@createhq.example") in sent
+    assert ("send", "pranshu@createhq.example", "hr@createhq.example", "Hi") in sent

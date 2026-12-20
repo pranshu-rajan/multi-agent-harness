@@ -110,6 +110,12 @@ class Settings:
     docs_s3_uri: str = ""          # s3://bucket/prefix ("" = docs_dir on disk)
     docs_cache_seconds: int = 60   # how long S3 docs are reused before re-listing
     redis_url: str = ""            # shared rate limits across containers ("" = in memory)
+    # ---- Email (optional SMTP)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
 
     def problems(self) -> list[str]:
         """Settings that are fine for a laptop but unsafe in production."""
@@ -159,6 +165,11 @@ class Settings:
             docs_s3_uri=os.getenv("DOCS_S3_URI", ""),
             docs_cache_seconds=_int("DOCS_CACHE_SECONDS", 60),
             redis_url=os.getenv("REDIS_URL", ""),
+            smtp_host=os.getenv("SMTP_HOST", ""),
+            smtp_port=_int("SMTP_PORT", 587),
+            smtp_user=os.getenv("SMTP_USER", ""),
+            smtp_password=os.getenv("SMTP_PASSWORD", ""),
+            smtp_from=os.getenv("SMTP_FROM", ""),
         )
 
 

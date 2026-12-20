@@ -10,9 +10,12 @@ from __future__ import annotations
 import ast
 import operator
 import re
+import smtplib
+from email.message import EmailMessage
 
 from langchain.tools import ToolRuntime, tool
 
+from .config import settings
 from .docs_source import load_docs
 from .user_context import UserContext, current
 
@@ -66,6 +69,18 @@ def send_email(to: str, subject: str, body: str,
     sender = current(runtime).email
     OUTBOX.append({"from": sender, "to": to, "subject": subject,
                    "body": body})
+    cfg = settings()
+    if cfg.smtp_host:
+        msg = EmailMessage()
+        msg["From"] = cfg.smtp_from or sender
+        msg["To"] = to
+        msg["Subject"] = subject
+        msg.set_content(body)
+        with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=15) as smtp:
+            smtp.starttls()
+            if cfg.smtp_user and cfg.smtp_password:
+                smtp.login(cfg.smtp_user, cfg.smtp_password)
+            smtp.send_message(msg)
     return f"Email sent to {to} (from {sender})."
 
 
