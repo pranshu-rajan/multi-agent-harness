@@ -1,22 +1,54 @@
 # Multi-Agent Harness
 
-A production-oriented multi-agent assistant (**CreateHQ Assistant**) built with LangChain, LangGraph, MCP, FastAPI, Streamlit, and AWS CDK. It answers company-policy questions with role-based access control, searches the web, looks up colleagues, performs exact arithmetic, remembers user context across chats, enforces guardrails with human-in-the-loop email approval, and includes observability (in-app Trace + Langfuse), automated evals (`pass^k`), Docker support, and AWS infrastructure as code.
+A production-oriented multi-agent enterprise assistant (**CreateHQ Assistant**) engineered with bounded execution, role-based access control, typed guardrails, human-in-the-loop approval, durable persistence, observability, and cloud deployment.
 
 ---
 
-## Architecture Highlights
+## 1. What I Built
 
-- **Supervisor + Isolated Specialists (`src/harness_demo/agent.py`, `agents.py`)**: Supervisor delegates to `docs_agent`, `web_agent`, and `people_agent` with context isolation and optional `ModelRouterMiddleware` + `TodoListMiddleware`.
-- **Harness Middleware (`src/harness_demo/middleware.py`)**: Model/tool call limits, retries, fallback model, PII redaction, SSRF & email-domain policy hooks (`guard_tools`), context editing, and summarization.
-- **Guardrails & Human Approval (`src/harness_demo/guardrails.py`, `decisions.py`)**: Typed decision-model checks (`RuleDecisionModel`, `ChatDecisionModel`, `OpenAIClassifier`) and `HumanInTheLoopMiddleware` for `send_email`.
-- **MCP Integrations (`src/harness_demo/mcp_tools.py`)**: Connects to `directory` (local stdio), `tavily`, `time`, and `fetch` with graceful degradation.
-- **Persistence & Memory (`src/harness_demo/persistence.py`, `memory.py`)**: SQLite (local) or PostgreSQL (Docker / AWS Aurora) for thread checkpoints and per-user long-term facts.
-- **Observability & Evals (`src/harness_demo/observability.py`, `evals.py`)**: Built-in `Trace` panel, Langfuse callback tracing, and a golden-set `pass^3` evaluator.
-- **Service API & Cloud Infra (`src/harness_demo/service/`, `infra/`)**: FastAPI backend, Docker Compose stack, and AWS CDK stack (VPC, Aurora Serverless v2, S3, Secrets Manager, ECS Fargate, CloudWatch).
+1. **Supervisor + Isolated Specialists (`src/harness_demo/agent.py`, `agents.py`)**:
+   - A supervisor agent orchestrates `docs_agent`, `web_agent`, and `people_agent` via `as_tool()` context isolation (only final specialist answers return to the supervisor), paired with `TodoListMiddleware` planning and optional `ModelRouterMiddleware` (`SMALL_MODEL` / `LARGE_MODEL`).
+2. **Deterministic Harness Middleware (`src/harness_demo/middleware.py`)**:
+   - Enforces call budgets, transient retries (`ConnectionError`, `TimeoutError`), structured tool error recovery, credit-card PII redaction, SSRF URL blocking (`is_private_url` for loopback/private/link-local IPs), email domain enforcement (`@createhq.example`), context clearing, and conversation summarization.
+3. **Typed Guardrails & Human-in-the-Loop (`src/harness_demo/guardrails.py`, `decisions.py`)**:
+   - Uses `BaseDecisionModel` (`RuleDecisionModel`, `ChatDecisionModel`, `OpenAIClassifier`) for fail-closed `InputGuard` (`allow` / `escalate` / `block`), `OutputGuard` leak detection, `AutoModeMiddleware` tool-risk screening, and `HumanInTheLoopMiddleware` pause/resume approval (`Command(resume=...)`) on `send_email`.
+4. **MCP Tooling & Graceful Degradation (`src/harness_demo/mcp_tools.py`, `servers/directory_server.py`)**:
+   - Connects to 4 MCP servers (`directory` stdio, `tavily` streamable HTTP, `time` stdio, `fetch` stdio) with a `60s` discovery timeout and `ServerStatus` isolation so an unavailable server never crashes startup.
+5. **Two-Tier Persistence & Long-Term Memory (`src/harness_demo/persistence.py`, `memory.py`)**:
+   - Supports SQLite (local) and PostgreSQL 17 (Docker / AWS Aurora) for thread checkpoints and per-user long-term facts, with regex credit-card redaction and a `None`-safe structured-output guard in `write_memories`.
+6. **Observability, Automated Evals & Service API (`observability.py`, `evals.py`, `service/`)**:
+   - In-app `Trace` middleware + Langfuse `CallbackHandler` tracing, a `pass^3` golden evaluation suite with `ToolStrategy(Verdict)` LLM-as-judge, a FastAPI SSE streaming API (`/v1/chat`, `/v1/threads`, `/v1/memories`, `/healthz`, `/readyz`), Docker Compose stack, and AWS CDK IaC (`infra/`).
 
 ---
 
-## Quick Start (Local)
+## 2. Tech Stack ("Using What")
+
+| Layer | Technologies |
+|---|---|
+| **Agent & Orchestration** | Python 3.12, LangChain (`create_agent`), LangGraph (`SqliteSaver`, `PostgresSaver`, `Command`), Pydantic |
+| **Tools & Protocols** | Model Context Protocol (`mcp`, `FastMCP`, `langchain-mcp-adapters`), Tavily MCP, `mcp-server-time`, `mcp-server-fetch` |
+| **Models & Providers** | OpenRouter (`openrouter:openrouter/free`), Anthropic, OpenAI, Amazon Bedrock (`bedrock_converse`), `FakeModel` (offline double) |
+| **API & UI** | FastAPI + Uvicorn (SSE streaming, bearer auth, token-bucket rate limiter), Streamlit |
+| **Storage** | PostgreSQL 17 (`psycopg`), SQLite (`langgraph-checkpoint-sqlite`), Amazon S3 (handbook source) |
+| **Observability & Evals** | Langfuse SDK, custom `Trace` middleware, `pytest`, `ruff` |
+| **Deployment & IaC** | Docker, Docker Compose, AWS EC2 (Ubuntu 24.04), AWS CDK (`aws-cdk-lib` for VPC, ECS Fargate, Aurora Serverless v2, Secrets Manager, CloudWatch) |
+
+---
+
+## 3. What It Solved — In Numbers
+
+| Problem Solved | Technical Mechanism | Measured / Enforced Result |
+|---|---|---|
+| **Runaway agent loops & token spend** | `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, `small_harness()`, `DECISION_MODEL=rules` | Hard caps of **`8` supervisor model calls**, **`6` supervisor tool calls**, **`5` specialist calls** per turn; `rules` cuts **`2–3` guardrail LLM calls/turn** to **`0`** |
+| **Context bloat & overflow** | Specialist `as_tool()` isolation, `ContextEditingMiddleware`, `SummarizationMiddleware` | Only final answers enter supervisor context; clears old tool uses at **`20,000` tokens** (`keep=3`) and summarizes after **`30` messages** (`keep=10`) |
+| **Prompt injection, PII leaks & SSRF** | `InputGuard`, `OutputGuard`, `PIIMiddleware`, `guard_tools` | **`3`** guardrail checkpoints failing closed (`GUARD_FAIL_OPEN=false`, threshold **`0.5`**); blocks internal/loopback/metadata IPs (`127.0.0.1`, `169.254.169.254`) and non-company emails |
+| **Silent crashes on malformed structured output** | `write_memories` `None` guard in `src/harness_demo/memory.py` | Eliminated **`AttributeError`** crashes when free-tier models return `None` from `with_structured_output(MemoryUpdate)` |
+| **Regressions & non-determinism** | `pytest`, `ruff`, `infra/tests`, `harness_demo.evals` | **`93` app/unit/integration tests passed** (`2` skipped) + **`12` AWS CDK tests passed** (**`105` total passing tests**); **`8/8` golden eval cases pass `pass^3` (`24/24` trials)**; **`0` lint errors** |
+| **Zero-cost cloud deployment** | Docker Compose (`db` + `api` + `web`) on AWS Free-Tier EC2 (`t2.micro`/`t3.micro`) + `2 GB` swap + `openrouter/free` | **`$0.00/mo`** within AWS 12-month Free Tier; live endpoints verified (`Streamlit :8501` **`200 OK`**, `/healthz` **`200 OK`**, `/readyz` **`200 OK`**, `/v1/chat` SSE tool execution returning **`77`**) |
+
+---
+
+## 4. Quick Start (Local)
 
 1. **Install `uv`**: https://docs.astral.sh/uv/getting-started/installation/
 2. **Clone and install dependencies:**
@@ -25,55 +57,37 @@ A production-oriented multi-agent assistant (**CreateHQ Assistant**) built with 
    cd multi-agent-harness
    uv sync
    ```
-3. **Configure environment:**
+3. **Configure `.env`:**
    ```bash
    cp .env.example .env
    ```
-   With `MODEL=fake` everything runs offline and free. For live models, set `MODEL` and an API key (see below).
-4. **Verify setup:**
+   Defaults to `MODEL=fake` (offline, free). For free live models, set `MODEL=openrouter:openrouter/free`, `OPENROUTER_API_KEY=...`, and `DECISION_MODEL=rules`.
+4. **Verify & Run:**
    ```bash
    uv run python scripts/check_setup.py
-   ```
-5. **Run the Streamlit app:**
-   ```bash
    uv run streamlit run app.py
    ```
-6. **Run the FastAPI service (optional):**
-   ```bash
-   uv run uvicorn harness_demo.service.api:app --reload --port 8000
-   ```
-7. **Run tests & evals:**
+5. **Run Tests & Evals:**
    ```bash
    uv run ruff check
    uv run pytest -q
    uv run python -m harness_demo.evals
    ```
 
-### Model Options
-
-| Option | `.env` | Key from |
-|---|---|---|
-| Offline (no key) | `MODEL=fake` | – |
-| OpenRouter (free tier & many models) | `MODEL=openrouter:openrouter/free` + `OPENROUTER_API_KEY` | openrouter.ai/keys |
-| Anthropic | `MODEL=anthropic:claude-haiku-5-5` + `ANTHROPIC_API_KEY` | console.anthropic.com |
-| OpenAI | `MODEL=openai:<model id>` + `OPENAI_API_KEY` | platform.openai.com |
-| Amazon Bedrock (AWS) | `MODEL=bedrock_converse:<model id>` + AWS credentials (`uv sync --extra aws`) | AWS Console → Bedrock |
-
 ---
 
-## Docker & AWS Deployment
+## 5. Docker & AWS Deployment
 
-- **Local Docker stack (API + Streamlit + PostgreSQL):**
+- **Local / Free-Tier EC2 Docker Stack (`db` + `api` + `web`):**
   ```bash
-  docker compose up --build
+  docker compose up -d --build
   ```
-- **AWS CDK deployment (`infra/`):**
-  See [`docs/AWS.md`](docs/AWS.md) for the full AWS architecture, security model, cost drivers, and step-by-step `aws-cdk` deployment commands.
+- **Production AWS CDK Stack (`infra/`):**
+  See [`docs/AWS.md`](docs/AWS.md) for the full VPC, ECS Fargate, Aurora Serverless v2, S3, Secrets Manager, and CloudWatch architecture.
 - **Architecture & Design Docs:**
   - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
   - [`docs/HLD.md`](docs/HLD.md)
   - [`docs/LLD.md`](docs/LLD.md)
-  - [`docs/steps/`](docs/steps)
 
 ## License
 
