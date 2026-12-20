@@ -75,7 +75,7 @@ flowchart TB
 |---|---|
 | **Agent & Orchestration** | Python 3.12, LangChain (`create_agent`), LangGraph (`SqliteSaver`, `PostgresSaver`, `Command`), Pydantic |
 | **Tools & Protocols** | Model Context Protocol (`mcp`, `FastMCP`, `langchain-mcp-adapters`), Tavily MCP, `mcp-server-time`, `mcp-server-fetch` |
-| **Models & Providers** | OpenRouter (`openrouter:openrouter/free`), Google Gemini (`google_genai:gemini-2.5-flash` fallback), Anthropic, OpenAI, Amazon Bedrock (`bedrock_converse`), `FakeModel` (offline double) |
+| **Models & Providers** | OpenRouter (`openrouter:openrouter/free`), Google Gemini (`google_genai:gemini-3.7-flash` fallback), Anthropic, OpenAI, Amazon Bedrock (`bedrock_converse`), `FakeModel` (offline double) |
 | **API & UI** | FastAPI + Uvicorn (SSE streaming, bearer auth, token-bucket rate limiter), Streamlit |
 | **Storage** | PostgreSQL 17 (`psycopg`), SQLite (`langgraph-checkpoint-sqlite`), Amazon S3 (handbook source) |
 | **Observability & Evals** | Langfuse SDK, custom `Trace` middleware, `pytest`, `ruff` |
